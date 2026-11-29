@@ -1,0 +1,76 @@
+id: b2f7a3e1-4c89-4d12-a6f0-8e3b1c5d7a90
+name: Scheduled Task Created for Persistence
+description: |
+  Detects the creation of new scheduled tasks via Windows Security Event ID 4698.
+  Attackers commonly use scheduled tasks to maintain persistence on compromised
+  hosts, execute payloads at specific times, or run commands under the context
+  of another user. This rule parses the event XML to extract the task name,
+  command to be executed, and the account that created the task, then filters
+  out well-known system tasks to reduce noise.
+severity: Medium
+status: Available
+requiredDataConnectors:
+  - connectorId: SecurityEvents
+    dataTypes:
+      - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - Persistence
+  - Execution
+relevantTechniques:
+  - T1053.005
+query: |
+  SecurityEvent
+  | where EventID == 4698
+  | where TimeGenerated > ago(1h)
+  | extend TaskName = extract(@"<URI>(.*?)</URI>", 1, EventData)
+  | extend TaskCommand = extract(@"<Command>(.*?)</Command>", 1, EventData)
+  | extend TaskArguments = extract(@"<Arguments>(.*?)</Arguments>", 1, EventData)
+  | where TaskName !startswith "\\Microsoft\\Windows\\"
+  | where TaskName !startswith "\\Microsoft\\Office\\"
+  | where TaskCommand !has "MpCmdRun.exe"
+  | where TaskCommand !has "WindowsUpdate"
+  | project
+      TimeGenerated,
+      Computer,
+      Account,
+      TaskName,
+      TaskCommand,
+      TaskArguments,
+      EventData
+  | extend HostName = tostring(split(Computer, ".")[0])
+  | extend DomainName = strcat_array(array_slice(split(Computer, "."), 1, -1), ".")
+entityMappings:
+  - entityType: Host
+    fieldMappings:
+      - identifier: HostName
+        columnName: HostName
+      - identifier: DnsDomain
+        columnName: DomainName
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+customDetails:
+  TaskName: TaskName
+  TaskCommand: TaskCommand
+  TaskArguments: TaskArguments
+alertDetailsOverride:
+  alertDisplayNameFormat: "Scheduled task '{{TaskName}}' created on {{Computer}}"
+  alertDescriptionFormat: "Account {{Account}} created scheduled task '{{TaskName}}' that executes '{{TaskCommand}}' on host {{Computer}}."
+tuningNotes: |
+  - Add exclusions for scheduled tasks created by your endpoint management
+    tools (SCCM, Intune, etc.) by extending the TaskName or TaskCommand
+    filter with additional !has or !startswith clauses.
+  - If your environment uses a deployment tool that creates tasks frequently,
+    filter by the service account name in the Account field.
+  - Consider raising severity to High if the TaskCommand references
+    PowerShell, cmd.exe, mshta.exe, or rundll32.exe.
+knownFalsePositives: |
+  - Software installations and updates that register scheduled tasks.
+  - IT administration tools (SCCM, PDQ Deploy, ManageEngine) creating
+    maintenance or patching tasks.
+  - Group Policy-deployed scheduled tasks during policy refresh cycles.

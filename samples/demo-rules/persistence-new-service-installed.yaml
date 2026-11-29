@@ -1,0 +1,86 @@
+id: c8d4e5f6-7a21-4b33-9c18-2d6f0e4a8b57
+name: New Service Installed from Suspicious Path
+description: |
+  Detects the installation of new Windows services via Security Event ID 4697.
+  Attackers use service creation as a persistence and privilege escalation
+  mechanism, often placing malicious executables in user-writable directories
+  such as Temp, AppData, Downloads, or ProgramData. This rule extracts the
+  service name, executable path, and start type, then flags services whose
+  binary runs from a suspicious location.
+severity: Medium
+status: Available
+requiredDataConnectors:
+  - connectorId: SecurityEvents
+    dataTypes:
+      - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - Persistence
+  - PrivilegeEscalation
+relevantTechniques:
+  - T1543.003
+query: |
+  SecurityEvent
+  | where EventID == 4697
+  | where TimeGenerated > ago(1h)
+  | extend ServiceName = extract(@"Service Name:\s+(.*?)(\r|\n)", 1, EventData)
+  | extend ServiceFileName = extract(@"Service File Name:\s+(.*?)(\r|\n)", 1, EventData)
+  | extend ServiceStartType = extract(@"Service Start Type:\s+(.*?)(\r|\n)", 1, EventData)
+  | extend ServiceAccount = extract(@"Service Account:\s+(.*?)(\r|\n)", 1, EventData)
+  | where ServiceFileName has_any (
+      "\\Temp\\",
+      "\\AppData\\",
+      "\\Downloads\\",
+      "\\ProgramData\\",
+      "\\Users\\Public\\",
+      "\\Recycle",
+      "\\Windows\\Temp\\"
+  )
+  | where ServiceFileName !has "Microsoft"
+  | where ServiceFileName !has "Windows Defender"
+  | project
+      TimeGenerated,
+      Computer,
+      Account,
+      ServiceName,
+      ServiceFileName,
+      ServiceStartType,
+      ServiceAccount
+  | extend HostName = tostring(split(Computer, ".")[0])
+  | extend DomainName = strcat_array(array_slice(split(Computer, "."), 1, -1), ".")
+entityMappings:
+  - entityType: Host
+    fieldMappings:
+      - identifier: HostName
+        columnName: HostName
+      - identifier: DnsDomain
+        columnName: DomainName
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: Account
+customDetails:
+  ServiceName: ServiceName
+  ServiceFileName: ServiceFileName
+  ServiceStartType: ServiceStartType
+  ServiceAccount: ServiceAccount
+alertDetailsOverride:
+  alertDisplayNameFormat: "Service '{{ServiceName}}' installed from suspicious path on {{Computer}}"
+  alertDescriptionFormat: "Account {{Account}} installed service '{{ServiceName}}' with binary '{{ServiceFileName}}' on host {{Computer}}. The service binary resides in a user-writable or temporary directory."
+tuningNotes: |
+  - Add legitimate software installation paths to the exclusion list if
+    your organisation deploys software to ProgramData or user directories
+    by design (e.g., some remote support tools).
+  - Adjust the has_any list to include additional suspicious paths relevant
+    to your environment.
+  - To broaden coverage beyond suspicious paths, remove the has_any filter
+    and instead alert on all new services, then whitelist known services.
+knownFalsePositives: |
+  - Legitimate software that installs services into ProgramData (some
+    endpoint agents, VPN clients, remote access tools).
+  - IT automation tools deploying services to non-standard paths during
+    software rollouts.
+  - Developer tools and local testing frameworks creating temporary services.

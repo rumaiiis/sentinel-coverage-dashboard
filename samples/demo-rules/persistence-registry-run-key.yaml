@@ -1,0 +1,87 @@
+id: a1e9d4c7-6b35-4f28-8d02-9c7e3a5f1b64
+name: Registry Run Key Modification Detected via Sysmon
+description: |
+  Detects modifications to Windows registry Run and RunOnce keys using Sysmon
+  event IDs 12 (registry object added or deleted) and 13 (registry value set).
+  Run keys are one of the most common persistence mechanisms, causing a program
+  to execute each time a user logs on. This rule monitors both HKLM and HKCU
+  Run/RunOnce locations and excludes known legitimate software to reduce noise.
+severity: Medium
+status: Available
+requiredDataConnectors:
+  - connectorId: WindowsSecurityEvents
+    dataTypes:
+      - WindowsEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - Persistence
+relevantTechniques:
+  - T1547.001
+query: |
+  Event
+  | where Source == "Microsoft-Windows-Sysmon"
+  | where TimeGenerated > ago(1h)
+  | where EventID in (12, 13)
+  | extend RenderedDescription = tostring(RenderedDescription)
+  | extend RegistryKey = extract(@"TargetObject:\s+(.*?)(\r|\n)", 1, RenderedDescription)
+  | where isnotempty(RegistryKey)
+  | where RegistryKey has_any (
+      "\\CurrentVersion\\Run",
+      "\\CurrentVersion\\RunOnce",
+      "\\CurrentVersion\\RunServices",
+      "\\CurrentVersion\\RunServicesOnce"
+  )
+  | extend RegistryValue = extract(@"Details:\s+(.*?)(\r|\n)", 1, RenderedDescription)
+  | extend ProcessName = extract(@"Image:\s+(.*?)(\r|\n)", 1, RenderedDescription)
+  | extend ProcessId = extract(@"ProcessId:\s+(\d+)", 1, RenderedDescription)
+  | where ProcessName !has "MsMpEng.exe"
+  | where ProcessName !has "OneDriveSetup.exe"
+  | where ProcessName !has "Teams.exe"
+  | where ProcessName !has "msiexec.exe"
+  | where RegistryValue !has "SecurityHealth"
+  | where RegistryValue !has "Windows Defender"
+  | project
+      TimeGenerated,
+      Computer,
+      EventID,
+      RegistryKey,
+      RegistryValue,
+      ProcessName,
+      ProcessId
+  | extend HostName = tostring(split(Computer, ".")[0])
+  | extend DomainName = strcat_array(array_slice(split(Computer, "."), 1, -1), ".")
+entityMappings:
+  - entityType: Host
+    fieldMappings:
+      - identifier: HostName
+        columnName: HostName
+      - identifier: DnsDomain
+        columnName: DomainName
+  - entityType: Process
+    fieldMappings:
+      - identifier: ProcessId
+        columnName: ProcessId
+customDetails:
+  RegistryKey: RegistryKey
+  RegistryValue: RegistryValue
+  ModifyingProcess: ProcessName
+alertDetailsOverride:
+  alertDisplayNameFormat: "Registry Run key modified on {{Computer}} by {{ProcessName}}"
+  alertDescriptionFormat: "Process '{{ProcessName}}' modified registry key '{{RegistryKey}}' with value '{{RegistryValue}}' on host {{Computer}}. This may indicate a persistence mechanism."
+tuningNotes: |
+  - Expand the exclusion list for ProcessName and RegistryValue to cover
+    legitimate applications in your environment that write to Run keys
+    (e.g., Zoom, Slack, Adobe updaters).
+  - For higher fidelity, add a filter for RegistryValue containing
+    suspicious executables or paths (Temp, AppData\Local\Temp, Downloads).
+  - Consider creating a watchlist of approved Run key entries and joining
+    against it to filter known-good values.
+knownFalsePositives: |
+  - Application installations that add startup entries (browser updaters,
+    communication tools, cloud sync clients).
+  - Group Policy applying logon scripts that modify Run keys.
+  - Windows Update or feature upgrades writing temporary Run entries
+    for post-reboot configuration steps.

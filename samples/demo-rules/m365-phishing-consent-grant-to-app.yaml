@@ -1,0 +1,107 @@
+id: 4d5e6f7a-8b9c-4d0e-1f2a-3b4c5d6e7f8a
+name: Illicit OAuth Consent Grant to Application
+description: |
+  Detects when a user grants OAuth consent to an application, particularly
+  when the granted permissions include high-risk scopes such as Mail.Read,
+  Mail.ReadWrite, Files.ReadWrite.All, or Directory.ReadWrite.All. Illicit
+  consent grant attacks trick users into granting permissions to attacker-
+  controlled applications, allowing persistent access to email, files, and
+  directory data without needing the user's password.
+severity: High
+status: Available
+requiredDataConnectors:
+  - connectorId: AzureActiveDirectory
+    dataTypes:
+      - AuditLogs
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - CredentialAccess
+  - InitialAccess
+relevantTechniques:
+  - T1528
+  - T1566.002
+query: |
+  let highRiskScopes = dynamic([
+      "Mail.Read", "Mail.ReadWrite", "Mail.ReadWrite.All", "Mail.Send",
+      "Files.ReadWrite.All", "Directory.ReadWrite.All",
+      "User.ReadWrite.All", "Sites.ReadWrite.All",
+      "Contacts.ReadWrite", "People.Read.All",
+      "MailboxSettings.ReadWrite", "EWS.AccessAsUser.All"
+  ]);
+  AuditLogs
+  | where TimeGenerated > ago(1h)
+  | where OperationName == "Consent to application"
+  | where Result == "success"
+  | mv-expand TargetResource = TargetResources
+  | extend
+      AppDisplayName = tostring(TargetResource.displayName),
+      AppId = tostring(TargetResource.id)
+  | mv-expand ModifiedProp = TargetResource.modifiedProperties
+  | where tostring(ModifiedProp.displayName) == "ConsentAction.Permissions"
+  | extend PermissionsGranted = tostring(ModifiedProp.newValue)
+  | extend ConsentingUser = tostring(InitiatedBy.user.userPrincipalName)
+  | extend ConsentingUserIP = tostring(InitiatedBy.user.ipAddress)
+  | extend GrantedScopesList = extract_all(@"Scope:\s*([^,\]]+)", PermissionsGranted)
+  | mv-expand GrantedScope = GrantedScopesList
+  | extend GrantedScope = tostring(GrantedScope)
+  | extend IsHighRisk = GrantedScope in~ (highRiskScopes)
+  | summarize
+      HighRiskScopes = make_set_if(GrantedScope, IsHighRisk),
+      AllScopes = make_set(GrantedScope),
+      HighRiskCount = countif(IsHighRisk)
+      by
+          TimeGenerated,
+          ConsentingUser,
+          ConsentingUserIP,
+          AppDisplayName,
+          AppId,
+          CorrelationId
+  | where HighRiskCount > 0
+  | project
+      TimeGenerated,
+      ConsentingUser,
+      ConsentingUserIP,
+      AppDisplayName,
+      AppId,
+      HighRiskScopes,
+      AllScopes,
+      HighRiskCount
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: ConsentingUser
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: ConsentingUserIP
+  - entityType: CloudApplication
+    fieldMappings:
+      - identifier: AppId
+        columnName: AppId
+      - identifier: Name
+        columnName: AppDisplayName
+customDetails:
+  ApplicationName: AppDisplayName
+  ApplicationId: AppId
+  HighRiskPermissions: HighRiskScopes
+  AllPermissions: AllScopes
+alertDetailsOverride:
+  alertDisplayNameFormat: "High-risk OAuth consent granted by {{ConsentingUser}} to {{AppDisplayName}}"
+  alertDescriptionFormat: "User {{ConsentingUser}} granted consent to application '{{AppDisplayName}}' with high-risk permissions: {{HighRiskScopes}}. This may indicate an illicit consent grant phishing attack."
+tuningNotes: |
+  Maintain an allowlist of approved enterprise applications by AppId.
+  Filter out first-party Microsoft applications (publisher verified).
+  Consider restricting user consent in Entra ID to only pre-approved
+  apps (Admin consent workflow) which reduces the attack surface and
+  the volume of this alert. Tune the highRiskScopes list to match
+  your organisation's risk tolerance.
+knownFalsePositives: |
+  Users consenting to legitimate business applications for the first
+  time. IT administrators granting consent to new SaaS integrations.
+  Developer and test applications in non-production tenants. Microsoft
+  first-party applications requesting updated permissions after service
+  updates.

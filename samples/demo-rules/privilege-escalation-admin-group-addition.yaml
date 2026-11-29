@@ -1,0 +1,85 @@
+id: b3a7e2f1-4c89-4d6a-9e12-3f5b8c1d7a40
+name: User Added to Privileged Security Group
+description: |
+  Detects when a user account is added to a highly privileged security group
+  such as Domain Admins, Enterprise Admins, Schema Admins, Administrators,
+  Account Operators, or Backup Operators. Attackers who have compromised an
+  account with group management permissions often escalate privileges by
+  adding themselves or a controlled account to one of these groups. Legitimate
+  additions should be rare and follow a change management process.
+severity: High
+status: Available
+requiredDataConnectors:
+  - connectorId: SecurityEvents
+    dataTypes:
+      - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - PrivilegeEscalation
+relevantTechniques:
+  - T1078.002
+query: |
+  let PrivilegedGroups = dynamic([
+      "Domain Admins",
+      "Enterprise Admins",
+      "Schema Admins",
+      "Administrators",
+      "Account Operators",
+      "Backup Operators",
+      "Server Operators",
+      "Print Operators"
+  ]);
+  SecurityEvent
+  | where TimeGenerated > ago(1h)
+  | where EventID in (4728, 4732, 4756)
+  | where TargetUserName has_any (PrivilegedGroups)
+  | extend MemberAdded = MemberName
+  | extend AddedBy = SubjectUserName
+  | extend AddedByDomain = SubjectDomainName
+  | extend GroupName = TargetUserName
+  | project
+      TimeGenerated,
+      Computer,
+      EventID,
+      GroupName,
+      MemberAdded,
+      AddedBy,
+      AddedByDomain,
+      Activity
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: MemberAdded
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: AddedBy
+      - identifier: NTDomain
+        columnName: AddedByDomain
+  - entityType: Host
+    fieldMappings:
+      - identifier: HostName
+        columnName: Computer
+customDetails:
+  GroupName: GroupName
+  EventID: EventID
+alertDetailsOverride:
+  alertDisplayNameFormat: "User {{MemberAdded}} added to privileged group {{GroupName}}"
+  alertDescriptionFormat: "Account {{AddedBy}} added {{MemberAdded}} to the {{GroupName}} group on {{Computer}}. Verify this was an authorised change."
+tuningNotes: |
+  - Add an exclusion list for service accounts that perform automated group
+    management (e.g., identity governance tools).
+  - If your organisation has custom privileged groups beyond the defaults,
+    add them to the PrivilegedGroups list.
+  - Consider reducing severity to Medium if group additions are frequent in
+    your environment and are covered by a change management workflow.
+knownFalsePositives: |
+  - Identity governance and administration (IGA) tools that automate group
+    membership based on role assignments.
+  - IT administrators performing approved onboarding or role changes.
+  - Automated provisioning scripts run by service accounts during joiners,
+    movers, and leavers processes.

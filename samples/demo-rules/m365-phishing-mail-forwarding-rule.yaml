@@ -1,0 +1,91 @@
+id: 8c9d0e1f-2a3b-4c5d-6e7f-8a9b0c1d2e3f
+name: Suspicious Mailbox Forwarding Rule Created in Exchange Online
+description: |
+  Detects the creation or modification of inbox rules in Exchange Online
+  that forward, redirect, or delete email. After compromising a mailbox,
+  attackers commonly create forwarding rules to exfiltrate email to an
+  external address or delete incoming messages to hide their activity.
+  This rule monitors New-InboxRule, Set-InboxRule, and Enable-InboxRule
+  operations for suspicious parameters.
+severity: High
+status: Available
+requiredDataConnectors:
+  - connectorId: Office365
+    dataTypes:
+      - OfficeActivity (Exchange)
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - Collection
+  - DefenseEvasion
+relevantTechniques:
+  - T1114.003
+  - T1564.008
+query: |
+  OfficeActivity
+  | where TimeGenerated > ago(1h)
+  | where Workload == "Exchange"
+  | where Operation in ("New-InboxRule", "Set-InboxRule", "Enable-InboxRule")
+  | mv-expand Parameters = parse_json(Parameters)
+  | evaluate bag_unpack(pack("ParamName", tostring(Parameters.Name), "ParamValue", tostring(Parameters.Value)), columnsConflict="keep_source")
+  | summarize
+      ParametersList = make_set(strcat(ParamName, "=", ParamValue)),
+      ForwardTo = take_any(iff(ParamName == "ForwardTo", ParamValue, "")),
+      RedirectTo = take_any(iff(ParamName == "RedirectTo", ParamValue, "")),
+      DeleteMessage = take_any(iff(ParamName == "DeleteMessage", ParamValue, "")),
+      MoveToFolder = take_any(iff(ParamName == "MoveToFolder", ParamValue, "")),
+      RuleName = take_any(iff(ParamName == "Name", ParamValue, ""))
+      by TimeGenerated, UserId, Operation, ClientIP
+  | where isnotempty(ForwardTo)
+      or isnotempty(RedirectTo)
+      or DeleteMessage =~ "true"
+      or MoveToFolder has_any ("RSS", "Deleted", "Junk")
+  | extend
+      ForwardingTarget = iff(isnotempty(ForwardTo), ForwardTo, RedirectTo),
+      SuspiciousAction = case(
+          isnotempty(ForwardTo), "Forwarding to external address",
+          isnotempty(RedirectTo), "Redirecting to external address",
+          DeleteMessage =~ "true", "Auto-deleting messages",
+          MoveToFolder has_any ("RSS", "Deleted", "Junk"), strcat("Moving messages to ", MoveToFolder),
+          "Unknown suspicious action"
+      )
+  | project
+      TimeGenerated,
+      MailboxOwner = UserId,
+      Operation,
+      RuleName,
+      ForwardingTarget,
+      SuspiciousAction,
+      ClientIP,
+      ParametersList
+entityMappings:
+  - entityType: Account
+    fieldMappings:
+      - identifier: FullName
+        columnName: MailboxOwner
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: ClientIP
+customDetails:
+  InboxRuleName: RuleName
+  ForwardingTarget: ForwardingTarget
+  SuspiciousAction: SuspiciousAction
+  RuleOperation: Operation
+alertDetailsOverride:
+  alertDisplayNameFormat: "Suspicious inbox rule '{{RuleName}}' created for {{MailboxOwner}}"
+  alertDescriptionFormat: "A mailbox rule was created or modified for {{MailboxOwner}} that performs: {{SuspiciousAction}}. Forwarding target: {{ForwardingTarget}}. Source IP: {{ClientIP}}"
+tuningNotes: |
+  Some users legitimately create forwarding rules for personal email
+  management. Build an allowlist of known safe forwarding destinations
+  (e.g., internal distribution lists, known personal addresses approved
+  by policy). Consider filtering out rules that forward only to internal
+  domains. Tune the MoveToFolder condition if your organisation uses
+  custom folder names for archiving.
+knownFalsePositives: |
+  Users setting up out-of-office forwarding to colleagues. IT helpdesk
+  creating forwarding rules during mailbox migrations. Automated tools
+  or scripts that manage mailbox rules as part of onboarding/offboarding
+  workflows. Users moving newsletters to RSS or Junk folders.

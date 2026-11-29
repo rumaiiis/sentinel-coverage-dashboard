@@ -1,0 +1,85 @@
+id: f7b2c8d5-3e19-4a6f-b041-9d7e5a3c2f18
+name: RDP Logon from Previously Unseen Source IP
+description: |
+  Detects Remote Desktop Protocol (RDP) logons (Event ID 4624 with LogonType
+  10) from source IP addresses that have not been observed in the preceding
+  14-day baseline. Attackers who have compromised credentials often use RDP
+  for lateral movement, and their source IPs are unlikely to match the
+  historical pattern of legitimate admin workstations. A new source IP
+  initiating RDP warrants investigation to confirm it is authorised.
+severity: Medium
+status: Available
+requiredDataConnectors:
+  - connectorId: SecurityEvents
+    dataTypes:
+      - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 14d
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - LateralMovement
+relevantTechniques:
+  - T1021.001
+query: |
+  let BaselineWindow = 14d;
+  let DetectionWindow = 1h;
+  let BaselineStart = ago(BaselineWindow);
+  let DetectionStart = ago(DetectionWindow);
+  let BaselineRDP =
+      SecurityEvent
+      | where TimeGenerated between (BaselineStart .. DetectionStart)
+      | where EventID == 4624
+      | where LogonType == 10
+      | where IpAddress != "-" and IpAddress != "" and IpAddress != "127.0.0.1"
+      | distinct IpAddress;
+  SecurityEvent
+  | where TimeGenerated > DetectionStart
+  | where EventID == 4624
+  | where LogonType == 10
+  | where IpAddress != "-" and IpAddress != "" and IpAddress != "127.0.0.1"
+  | join kind=leftanti (BaselineRDP) on IpAddress
+  | project
+      TimeGenerated,
+      Computer,
+      TargetUserName,
+      TargetDomainName,
+      SourceIP = IpAddress,
+      LogonProcessName,
+      WorkstationName
+entityMappings:
+  - entityType: Host
+    fieldMappings:
+      - identifier: HostName
+        columnName: Computer
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: TargetUserName
+      - identifier: NTDomain
+        columnName: TargetDomainName
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: SourceIP
+customDetails:
+  SourceWorkstation: WorkstationName
+alertDetailsOverride:
+  alertDisplayNameFormat: "RDP logon from new source IP {{SourceIP}} to {{Computer}}"
+  alertDescriptionFormat: "Account {{TargetUserName}} logged on to {{Computer}} via RDP from {{SourceIP}}, which has not been seen as an RDP source in the past 14 days. Verify this is an authorised connection."
+tuningNotes: |
+  - In a new lab environment, the baseline will be empty for the first 14
+    days, so every RDP logon will trigger an alert. Consider extending the
+    detection window or seeding the baseline with known admin IPs.
+  - Exclude VPN and VDI gateway subnets if RDP from those ranges is expected.
+  - If the environment has rotating DHCP addresses, consider baselining on
+    subnets (/24) instead of individual IPs by adding an extend and trimming
+    the last octet.
+  - Reduce noise by joining with IdentityInfo or a watchlist of approved
+    admin workstations.
+knownFalsePositives: |
+  - New workstations or laptops added to the network that have not yet
+    appeared in the baseline.
+  - Administrators connecting from home or VPN addresses that change
+    periodically.
+  - First-time RDP connections during on-boarding of new IT staff.

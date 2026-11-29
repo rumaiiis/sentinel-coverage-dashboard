@@ -1,0 +1,101 @@
+id: d4e8f3a2-7b15-4c9d-8e67-2a9c5d1f0b83
+name: Suspicious Process Lineage Indicating Token Manipulation
+description: |
+  Detects when cmd.exe, powershell.exe, or pwsh.exe is spawned by an unusual
+  parent process that does not normally launch interactive shells. This pattern
+  is commonly seen when attackers use access token manipulation techniques to
+  impersonate a privileged token and spawn a new process under that security
+  context. Legitimate parent processes for shells include explorer.exe,
+  svchost.exe, services.exe, and scheduled task engine. Any other parent
+  warrants investigation.
+severity: High
+status: Available
+requiredDataConnectors:
+  - connectorId: SecurityEvents
+    dataTypes:
+      - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - PrivilegeEscalation
+relevantTechniques:
+  - T1134.001
+query: |
+  let ExpectedParents = dynamic([
+      "explorer.exe",
+      "svchost.exe",
+      "services.exe",
+      "taskeng.exe",
+      "taskhostw.exe",
+      "RuntimeBroker.exe",
+      "sihost.exe",
+      "userinit.exe",
+      "winlogon.exe",
+      "wininit.exe",
+      "csrss.exe",
+      "smss.exe",
+      "devenv.exe",
+      "code.exe",
+      "WindowsTerminal.exe",
+      "conhost.exe",
+      "cmd.exe",
+      "powershell.exe",
+      "pwsh.exe"
+  ]);
+  SecurityEvent
+  | where TimeGenerated > ago(1h)
+  | where EventID == 4688
+  | where NewProcessName has_any ("cmd.exe", "powershell.exe", "pwsh.exe")
+  | extend ParentProcessShort = tostring(split(ParentProcessName, "\\")[-1])
+  | where ParentProcessShort !in (ExpectedParents)
+  | where ParentProcessName != ""
+  | extend NewProcessShort = tostring(split(NewProcessName, "\\")[-1])
+  | project
+      TimeGenerated,
+      Computer,
+      SubjectUserName,
+      SubjectDomainName,
+      NewProcessName,
+      NewProcessShort,
+      ParentProcessName,
+      ParentProcessShort,
+      CommandLine,
+      TokenElevationType
+entityMappings:
+  - entityType: Host
+    fieldMappings:
+      - identifier: HostName
+        columnName: Computer
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: SubjectUserName
+      - identifier: NTDomain
+        columnName: SubjectDomainName
+  - entityType: Process
+    fieldMappings:
+      - identifier: CommandLine
+        columnName: CommandLine
+customDetails:
+  ParentProcess: ParentProcessShort
+  ChildProcess: NewProcessShort
+  TokenElevationType: TokenElevationType
+alertDetailsOverride:
+  alertDisplayNameFormat: "Suspicious shell spawned by {{ParentProcessShort}} on {{Computer}}"
+  alertDescriptionFormat: "Process {{NewProcessShort}} was launched by unexpected parent {{ParentProcessShort}} under account {{SubjectUserName}} on {{Computer}}. This may indicate token manipulation or privilege escalation."
+tuningNotes: |
+  - Expand the ExpectedParents list with any legitimate software in your
+    environment that spawns shells (e.g., build agents, remote management
+    tools, software deployment platforms).
+  - If a specific parent process generates recurring false positives, add
+    it to ExpectedParents after confirming it is benign.
+  - Consider correlating with Event ID 4672 (special privileges assigned)
+    to increase confidence that token elevation occurred.
+knownFalsePositives: |
+  - Third-party remote management tools (e.g., ConnectWise, Datto) that
+    spawn shells as part of normal remote support operations.
+  - Software installers or updaters that run cmd.exe from unusual paths.
+  - Development tools and CI/CD build agents that launch shells under
+    service accounts.

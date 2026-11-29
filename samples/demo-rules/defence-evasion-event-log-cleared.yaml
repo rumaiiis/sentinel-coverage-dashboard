@@ -1,0 +1,89 @@
+id: 9a3e1f7b-4c2d-4e8a-b6f1-2d3c4e5f6a7b
+name: Windows Event Log Cleared
+description: |
+  Detects when a Windows Security event log is cleared (Event ID 1102) or
+  when a user runs wevtutil or Clear-EventLog to erase log data. Attackers
+  frequently clear event logs to remove evidence of their activity after
+  gaining access to a system.
+severity: High
+status: Available
+requiredDataConnectors:
+  - connectorId: SecurityEvents
+    dataTypes:
+      - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - DefenseEvasion
+relevantTechniques:
+  - T1070.001
+query: |
+  let logClearedEvents = SecurityEvent
+  | where TimeGenerated > ago(1h)
+  | where EventID == 1102
+  | extend
+      AccountName = SubjectUserName,
+      AccountDomain = SubjectDomainName,
+      HostName = Computer,
+      Method = "Event ID 1102 - Audit Log Cleared"
+  | project
+      TimeGenerated,
+      HostName,
+      AccountName,
+      AccountDomain,
+      Method,
+      EventID;
+  let commandLineClear = SecurityEvent
+  | where TimeGenerated > ago(1h)
+  | where EventID == 4688
+  | where CommandLine has_any ("wevtutil cl", "wevtutil clear-log", "Clear-EventLog", "Remove-EventLog")
+  | extend
+      AccountName = SubjectUserName,
+      AccountDomain = SubjectDomainName,
+      HostName = Computer,
+      Method = strcat("Command line: ", CommandLine)
+  | project
+      TimeGenerated,
+      HostName,
+      AccountName,
+      AccountDomain,
+      Method,
+      EventID;
+  union logClearedEvents, commandLineClear
+  | extend TargetAccount = strcat(AccountDomain, "\\", AccountName)
+  | project
+      TimeGenerated,
+      HostName,
+      TargetAccount,
+      AccountName,
+      AccountDomain,
+      Method,
+      EventID
+entityMappings:
+  - entityType: Host
+    fieldMappings:
+      - identifier: HostName
+        columnName: HostName
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: AccountName
+      - identifier: NTDomain
+        columnName: AccountDomain
+customDetails:
+  ClearMethod: Method
+  EventId: EventID
+alertDetailsOverride:
+  alertDisplayNameFormat: "Event log cleared on {{HostName}} by {{TargetAccount}}"
+  alertDescriptionFormat: "Windows event logs were cleared on {{HostName}} using {{Method}}. This may indicate an attacker attempting to cover their tracks."
+tuningNotes: |
+  Some administrators may legitimately clear event logs during maintenance
+  windows. Consider adding an allowlist of service accounts or admin accounts
+  that perform scheduled log rotation. If log rotation is managed by a SIEM
+  agent or backup tool, exclude the specific account used by that tool.
+knownFalsePositives: |
+  Legitimate log rotation by IT operations teams. SIEM collection agents
+  that archive and purge logs. System Centre Operations Manager (SCOM) or
+  similar monitoring tools that manage log sizes.

@@ -1,0 +1,91 @@
+id: 3f4a5b6c-7d8e-4f9a-b0c1-d2e3f4a5b6c7
+name: Process Masquerading as System Binary from Non-Standard Path
+description: |
+  Detects executables that share names with well-known Windows system
+  binaries (svchost.exe, lsass.exe, csrss.exe, services.exe, smss.exe,
+  wininit.exe, winlogon.exe) but are running from a path outside the
+  expected System32 or SysWOW64 directories. Attackers commonly name
+  their payloads after legitimate system processes to blend in with
+  normal activity in task lists and process monitors.
+severity: Medium
+status: Available
+requiredDataConnectors:
+  - connectorId: SecurityEvents
+    dataTypes:
+      - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - DefenseEvasion
+relevantTechniques:
+  - T1036.005
+query: |
+  let systemBinaries = dynamic([
+      "svchost.exe", "lsass.exe", "csrss.exe", "services.exe",
+      "smss.exe", "wininit.exe", "winlogon.exe", "spoolsv.exe",
+      "taskhost.exe", "taskhostw.exe", "RuntimeBroker.exe"
+  ]);
+  let legitimatePaths = dynamic([
+      "c:\\windows\\system32\\",
+      "c:\\windows\\syswow64\\",
+      "c:\\windows\\winsxs\\"
+  ]);
+  SecurityEvent
+  | where TimeGenerated > ago(1h)
+  | where EventID == 4688
+  | extend ProcessFileName = tostring(split(NewProcessName, "\\")[-1])
+  | where ProcessFileName in~ (systemBinaries)
+  | extend ProcessPathLower = tolower(NewProcessName)
+  | where not(ProcessPathLower startswith "c:\\windows\\system32\\")
+  | where not(ProcessPathLower startswith "c:\\windows\\syswow64\\")
+  | where not(ProcessPathLower startswith "c:\\windows\\winsxs\\")
+  | extend
+      AccountName = SubjectUserName,
+      AccountDomain = SubjectDomainName,
+      HostName = Computer,
+      ParentProcess = ParentProcessName
+  | extend TargetAccount = strcat(AccountDomain, "\\", AccountName)
+  | project
+      TimeGenerated,
+      HostName,
+      TargetAccount,
+      AccountName,
+      AccountDomain,
+      ProcessFileName,
+      NewProcessName,
+      ParentProcess,
+      CommandLine
+entityMappings:
+  - entityType: Host
+    fieldMappings:
+      - identifier: HostName
+        columnName: HostName
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: AccountName
+      - identifier: NTDomain
+        columnName: AccountDomain
+  - entityType: Process
+    fieldMappings:
+      - identifier: CommandLine
+        columnName: CommandLine
+customDetails:
+  MasqueradedProcess: ProcessFileName
+  ActualPath: NewProcessName
+  ParentProcess: ParentProcess
+alertDetailsOverride:
+  alertDisplayNameFormat: "Process masquerading as {{ProcessFileName}} detected on {{HostName}}"
+  alertDescriptionFormat: "A process named {{ProcessFileName}} was executed from {{NewProcessName}}, which is outside the expected system directories. This may indicate an attacker attempting to disguise malicious software."
+tuningNotes: |
+  Some legitimate software bundles may include executables with names that
+  overlap with system binaries. Review the full path and parent process to
+  determine legitimacy. Add path-based exclusions for known safe software
+  that uses these names (e.g., container runtimes, virtualisation agents).
+knownFalsePositives: |
+  Portable applications or development tools that include binaries named
+  after system processes. Software installers temporarily placing files
+  in staging directories. Some virtualisation or container tools may
+  create processes with system binary names.

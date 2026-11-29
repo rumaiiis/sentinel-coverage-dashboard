@@ -1,0 +1,97 @@
+id: a1c9d4e7-6f23-4b8a-9d05-8e3f7c2b1a56
+name: Remote Service Creation via Network Logon (PsExec Pattern)
+description: |
+  Detects when a new Windows service is installed (Event ID 4697) during an
+  active network logon session (Event ID 4624 LogonType 3). This is the
+  classic pattern used by PsExec and similar remote execution tools, where
+  a service binary is copied to the target host over SMB and registered as
+  a service to execute commands remotely. While PsExec is a legitimate
+  administration tool, attackers frequently use it or its variants for
+  lateral movement after gaining initial access.
+severity: High
+status: Available
+requiredDataConnectors:
+  - connectorId: SecurityEvents
+    dataTypes:
+      - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - LateralMovement
+relevantTechniques:
+  - T1021.002
+query: |
+  let NetworkLogons =
+      SecurityEvent
+      | where TimeGenerated > ago(1h)
+      | where EventID == 4624
+      | where LogonType == 3
+      | where IpAddress != "-" and IpAddress != "127.0.0.1" and IpAddress != "::1"
+      | project
+          LogonTime = TimeGenerated,
+          LogonComputer = Computer,
+          LogonAccount = TargetUserName,
+          LogonDomain = TargetDomainName,
+          TargetLogonId,
+          SourceIP = IpAddress;
+  let ServiceInstalls =
+      SecurityEvent
+      | where TimeGenerated > ago(1h)
+      | where EventID == 4697
+      | project
+          ServiceTime = TimeGenerated,
+          ServiceComputer = Computer,
+          ServiceName,
+          ServiceFileName,
+          ServiceAccount = SubjectUserName,
+          SubjectLogonId;
+  ServiceInstalls
+  | join kind=inner (NetworkLogons) on $left.SubjectLogonId == $right.TargetLogonId,
+      $left.ServiceComputer == $right.LogonComputer
+  | where abs(datetime_diff('minute', ServiceTime, LogonTime)) <= 5
+  | project
+      TimeGenerated = ServiceTime,
+      Computer = ServiceComputer,
+      ServiceName,
+      ServiceFileName,
+      RemoteAccount = LogonAccount,
+      RemoteDomain = LogonDomain,
+      SourceIP,
+      LogonTime
+entityMappings:
+  - entityType: Host
+    fieldMappings:
+      - identifier: HostName
+        columnName: Computer
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: RemoteAccount
+      - identifier: NTDomain
+        columnName: RemoteDomain
+  - entityType: IP
+    fieldMappings:
+      - identifier: Address
+        columnName: SourceIP
+customDetails:
+  ServiceName: ServiceName
+  ServiceBinary: ServiceFileName
+alertDetailsOverride:
+  alertDisplayNameFormat: "Remote service '{{ServiceName}}' created on {{Computer}} from {{SourceIP}}"
+  alertDescriptionFormat: "A new service '{{ServiceName}}' (binary: {{ServiceFileName}}) was installed on {{Computer}} during a network logon session from {{SourceIP}} by {{RemoteAccount}}. This matches the PsExec lateral movement pattern."
+tuningNotes: |
+  - Exclude known management subnets or jump-server IPs if remote service
+    creation from those sources is expected and approved.
+  - Add a whitelist for legitimate service names deployed by SCCM, Intune,
+    or other software distribution tools.
+  - Consider adding a check for the ServiceFileName path: services running
+    from ADMIN$ or C$\Windows\Temp are higher confidence indicators.
+knownFalsePositives: |
+  - System Centre Configuration Manager (SCCM) deploying software via the
+    client push installation method.
+  - IT administrators using PsExec or similar tools for approved remote
+    maintenance from designated jump servers.
+  - Endpoint detection and response (EDR) agents deployed via remote
+    service installation.

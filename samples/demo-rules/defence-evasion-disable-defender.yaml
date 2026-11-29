@@ -1,0 +1,86 @@
+id: 7b2c3d4e-5f6a-4b8c-9d0e-1f2a3b4c5d6e
+name: Windows Defender Disabled via Command Line
+description: |
+  Detects attempts to disable Windows Defender real-time protection or
+  antivirus components through PowerShell (Set-MpPreference), service
+  control (sc stop/config), or registry modifications. Disabling endpoint
+  protection is a common pre-requisite step before deploying malware or
+  running credential harvesting tools.
+severity: High
+status: Available
+requiredDataConnectors:
+  - connectorId: SecurityEvents
+    dataTypes:
+      - SecurityEvent
+queryFrequency: 1h
+queryPeriod: 1h
+triggerOperator: gt
+triggerThreshold: 0
+tactics:
+  - DefenseEvasion
+relevantTechniques:
+  - T1562.001
+query: |
+  SecurityEvent
+  | where TimeGenerated > ago(1h)
+  | where EventID == 4688
+  | where CommandLine has_any (
+      "Set-MpPreference -DisableRealtimeMonitoring $true",
+      "Set-MpPreference -DisableRealtimeMonitoring 1",
+      "Set-MpPreference -DisableBehaviorMonitoring $true",
+      "Set-MpPreference -DisableIOAVProtection $true",
+      "Set-MpPreference -DisableScriptScanning $true",
+      "sc stop WinDefend",
+      "sc config WinDefend start= disabled",
+      "net stop WinDefend",
+      "DisableAntiSpyware",
+      "DisableRealtimeMonitoring"
+  )
+  | extend
+      AccountName = SubjectUserName,
+      AccountDomain = SubjectDomainName,
+      HostName = Computer,
+      ProcessName = NewProcessName,
+      ParentProcess = ParentProcessName
+  | extend TargetAccount = strcat(AccountDomain, "\\", AccountName)
+  | project
+      TimeGenerated,
+      HostName,
+      TargetAccount,
+      AccountName,
+      AccountDomain,
+      ProcessName,
+      ParentProcess,
+      CommandLine
+entityMappings:
+  - entityType: Host
+    fieldMappings:
+      - identifier: HostName
+        columnName: HostName
+  - entityType: Account
+    fieldMappings:
+      - identifier: Name
+        columnName: AccountName
+      - identifier: NTDomain
+        columnName: AccountDomain
+  - entityType: Process
+    fieldMappings:
+      - identifier: CommandLine
+        columnName: CommandLine
+customDetails:
+  CommandExecuted: CommandLine
+  ParentProcess: ParentProcess
+alertDetailsOverride:
+  alertDisplayNameFormat: "Windows Defender disabled on {{HostName}} by {{TargetAccount}}"
+  alertDescriptionFormat: "An attempt to disable Windows Defender was detected on {{HostName}}. Command: {{CommandLine}}"
+tuningNotes: |
+  Some organisations disable Defender on servers running third-party
+  endpoint protection. Add exclusions for endpoints where Defender is
+  not the primary AV, using the Computer name or a tag. If a deployment
+  tool (SCCM, Intune) manages Defender policy, exclude the service
+  account used by that tool.
+knownFalsePositives: |
+  IT administrators disabling Defender for troubleshooting or during
+  software installation. Servers running third-party antivirus where
+  Defender is intentionally disabled. Configuration management tools
+  applying group policy changes to Defender settings.
