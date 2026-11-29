@@ -2,6 +2,10 @@
 
 Detection engineering health tool for Microsoft Sentinel. Reads analytics rules from exported YAML or ARM files, maps them to MITRE ATT&CK, finds gaps in high-priority techniques, checks rule quality, and generates a static HTML dashboard and Markdown report.
 
+![sentinel-coverage-dashboard report](docs/screenshots/report.png)
+
+*Dashboard generated in demo mode from the sentinel-defender-lab rules.*
+
 ## Overview
 
 SOC teams accumulate detection rules over time, but measuring what those rules actually cover is harder than writing them. This tool answers three questions:
@@ -184,7 +188,7 @@ The gap analyzer checks coverage against three curated technique lists:
 
 ## Author
 
-**Rumais PP** -- Cyber Threat Detection Engineer -- [rumaiiis.github.io](https://rumaiiis.github.io) -- [LinkedIn](https://www.linkedin.com/in/rumais-pp)
+**Rumais PP** · Cyber Threat Detection Engineer · [rumaiiis.github.io](https://rumaiiis.github.io) · [LinkedIn](https://www.linkedin.com/in/rumais-pp)
 
 ## License
 
