@@ -1,5 +1,7 @@
 # Sentinel Coverage Dashboard
 
+[![CI](https://github.com/rumaiiis/sentinel-coverage-dashboard/actions/workflows/ci.yml/badge.svg)](https://github.com/rumaiiis/sentinel-coverage-dashboard/actions/workflows/ci.yml)
+
 Detection engineering health tool for Microsoft Sentinel. Reads analytics rules from exported YAML or ARM files, maps them to MITRE ATT&CK, finds gaps in high-priority techniques, checks rule quality, and generates a static HTML dashboard and Markdown report.
 
 ![sentinel-coverage-dashboard report](docs/screenshots/report.png)
