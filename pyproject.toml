@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sentinel-coverage-dashboard"
+version = "0.1.0"
+description = "Detection engineering health tool for Microsoft Sentinel with ATT&CK coverage mapping and gap analysis"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+authors = [{name = "Rumais PP"}]
+dependencies = [
+    "pyyaml>=6.0",
+    "jinja2>=3.1",
+    "requests>=2.31",
+]
+
+[project.scripts]
+sentinel-coverage = "sentinel_coverage.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0", "pytest-cov"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
