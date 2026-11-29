@@ -188,6 +188,12 @@ The gap analyzer checks coverage against three curated technique lists:
 - [ ] PDF report export
 - [ ] Integration with Sentinel workbooks
 
+## See Also
+
+- [detection-as-code](https://github.com/rumaiiis/detection-as-code) -- CI/CD pipeline for Sigma rule validation and SIEM conversion
+- [ai-agent-detection-pack](https://github.com/rumaiiis/ai-agent-detection-pack) -- Sigma rules for detecting LLM-driven offensive agents
+- [soc-metrics-tracker](https://github.com/rumaiiis/soc-metrics-tracker) -- SOC performance metrics (MTTD, MTTR, FP rate) with HTML dashboards
+
 ## Author
 
 **Rumais PP** · Cyber Threat Detection Engineer · [rumaiiis.github.io](https://rumaiiis.github.io) · [LinkedIn](https://www.linkedin.com/in/rumais-pp)
