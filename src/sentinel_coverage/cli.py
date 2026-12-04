@@ -11,8 +11,10 @@ from .log_source_health import generate_health_checks
 from .models import DashboardReport
 from .navigator_layer import generate_navigator_layer, write_navigator_layer
 from .quality_checker import run_quality_checks
+from .recommendations import recommend_all_gaps
 from .reporter import write_reports
 from .rule_loader import load_rules_from_directory
+from .trend_tracker import compare_snapshots, get_snapshots, save_snapshot
 
 
 def _find_demo_rules() -> Path:
@@ -87,6 +89,35 @@ examples:
         help="Generate ATT&CK Navigator layer JSON (default: enabled)",
     )
     parser.add_argument(
+        "--snapshot",
+        action="store_true",
+        help="Save a coverage snapshot for trend tracking",
+    )
+    parser.add_argument(
+        "--snapshot-label",
+        type=str,
+        default="",
+        help="Label for the snapshot (e.g. 'Q4 2026 review')",
+    )
+    parser.add_argument(
+        "--db",
+        type=Path,
+        default=Path("output/coverage_trends.db"),
+        help="SQLite database for trend snapshots (default: output/coverage_trends.db)",
+    )
+    parser.add_argument(
+        "--compare",
+        type=str,
+        default=None,
+        metavar="ID_A,ID_B",
+        help="Compare two snapshot IDs (e.g. --compare 1,3)",
+    )
+    parser.add_argument(
+        "--trends",
+        action="store_true",
+        help="Show coverage trend from stored snapshots",
+    )
+    parser.add_argument(
         "-v", "--verbose",
         action="store_true",
         help="Verbose logging output",
@@ -99,6 +130,34 @@ examples:
         format="%(levelname)s: %(message)s",
     )
     logger = logging.getLogger(__name__)
+
+    if args.compare:
+        try:
+            parts = args.compare.split(",")
+            id_a, id_b = int(parts[0]), int(parts[1])
+        except (ValueError, IndexError):
+            print("Error: --compare expects two IDs like --compare 1,3", file=sys.stderr)
+            sys.exit(1)
+        import json
+        diff = compare_snapshots(args.db, id_a, id_b)
+        if "error" in diff:
+            print(f"Error: {diff['error']}", file=sys.stderr)
+            sys.exit(1)
+        print(json.dumps(diff, indent=2))
+        return
+
+    if args.trends:
+        snapshots = get_snapshots(args.db)
+        if not snapshots:
+            print("No snapshots found. Run with --snapshot first.", file=sys.stderr)
+            sys.exit(1)
+        print(f"{'ID':>4} {'Date':>20} {'Label':<20} {'Rules':>6} {'Techs':>6} {'Gaps':>5}")
+        print("-" * 70)
+        for s in snapshots:
+            ts = s["timestamp"][:19].replace("T", " ")
+            print(f"{s['id']:>4} {ts:>20} {s['label']:<20} "
+                  f"{s['total_rules']:>6} {s['techniques_covered']:>6} {s['total_gaps']:>5}")
+        return
 
     if args.demo:
         rules_dir = _find_demo_rules()
@@ -139,6 +198,8 @@ examples:
         "tactic_heatmap": tactic_heatmap,
     }
 
+    recommendations = recommend_all_gaps(gaps)
+
     report = DashboardReport(
         rules=rules,
         coverage=coverage,
@@ -157,6 +218,17 @@ examples:
         write_navigator_layer(layer, nav_path)
         written.append(nav_path)
 
+    if args.snapshot:
+        snap_id = save_snapshot(
+            args.db,
+            total_rules=len(rules),
+            coverage=coverage,
+            gaps=gaps,
+            tactic_heatmap=tactic_heatmap,
+            label=args.snapshot_label,
+        )
+        logger.info("Snapshot %d saved to %s", snap_id, args.db)
+
     print(f"\nSentinel Coverage Dashboard")
     print(f"{'=' * 40}")
     print(f"Rules analyzed:      {len(rules)}")
@@ -167,6 +239,16 @@ examples:
     print(f"\nOutput files:")
     for path in written:
         print(f"  {path}")
+
+    if recommendations:
+        print(f"\nGap Remediation Recommendations:")
+        print(f"{'-' * 40}")
+        for rec in recommendations[:10]:
+            print(f"  {rec['technique_id']} ({rec['technique_name']})")
+            print(f"    Tables: {', '.join(rec['tables'])}")
+            print(f"    Connectors: {', '.join(rec['connectors'])}")
+            print(f"    Hint: {rec['hint']}")
+            print()
 
 
 if __name__ == "__main__":
