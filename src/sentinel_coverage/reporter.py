@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import html
 import json
+import math
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -23,6 +25,124 @@ _SEVERITY_COLORS = {
 }
 
 
+def _build_coverage_gauge_svg(covered: int, total: int, size: int = 160) -> str:
+    """Build a radial gauge showing coverage percentage."""
+    if total == 0:
+        return ""
+    pct = (covered / total) * 100
+    cx, cy, r = size // 2, size // 2, size // 2 - 14
+    circumference = 2 * math.pi * r
+    filled = (pct / 100) * circumference
+
+    if pct >= 70:
+        color = "#3fb950"
+    elif pct >= 40:
+        color = "#d29922"
+    else:
+        color = "#f85149"
+
+    return (
+        f'<svg width="{size}" height="{size}" xmlns="http://www.w3.org/2000/svg">'
+        f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="#30363d" stroke-width="14"/>'
+        f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{color}" stroke-width="14" '
+        f'stroke-dasharray="{filled:.1f} {circumference:.1f}" stroke-linecap="round" '
+        f'transform="rotate(-90 {cx} {cy})"/>'
+        f'<text x="{cx}" y="{cy - 2}" fill="#e6edf3" font-size="22" text-anchor="middle" '
+        f'font-family="monospace" font-weight="bold">{pct:.0f}%</text>'
+        f'<text x="{cx}" y="{cy + 18}" fill="#8b949e" font-size="11" text-anchor="middle" '
+        f'font-family="monospace">{covered}/{total}</text>'
+        f'</svg>'
+    )
+
+
+def _build_quality_bar_svg(findings: list[QualityFinding], width: int = 400) -> str:
+    """Build a severity distribution bar chart for quality findings."""
+    if not findings:
+        return ""
+    sev_counts: Counter[str] = Counter()
+    for f in findings:
+        sev_counts[f.severity] += 1
+    if not sev_counts:
+        return ""
+
+    bar_h = 28
+    gap = 6
+    label_w = 100
+    chart_w = width - label_w - 50
+    total_h = len(sev_counts) * (bar_h + gap) + gap
+    max_val = max(sev_counts.values()) or 1
+
+    lines = [f'<svg width="{width}" height="{total_h}" xmlns="http://www.w3.org/2000/svg">']
+    y = gap
+    for sev in ("critical", "high", "medium", "low", "info"):
+        count = sev_counts.get(sev, 0)
+        if count == 0:
+            continue
+        bar_w = int((count / max_val) * chart_w)
+        color = _SEVERITY_COLORS.get(sev, "#95a5a6")
+        lines.append(
+            f'<text x="{label_w - 8}" y="{y + bar_h - 10}" fill="{color}" '
+            f'font-size="12" text-anchor="end" font-family="monospace">'
+            f'{sev.upper()}</text>'
+            f'<rect x="{label_w}" y="{y}" width="{bar_w}" height="{bar_h - 4}" '
+            f'rx="3" fill="{color}" opacity="0.8"/>'
+            f'<text x="{label_w + bar_w + 6}" y="{y + bar_h - 10}" fill="#eee" '
+            f'font-size="12" font-family="monospace">{count}</text>'
+        )
+        y += bar_h + gap
+    lines.append("</svg>")
+    return "\n".join(lines)
+
+
+def _build_gap_priority_donut_svg(gaps: list[CoverageGap], size: int = 160) -> str:
+    """Build a donut chart showing gap priorities."""
+    if not gaps:
+        return ""
+    priority_counts: Counter[str] = Counter()
+    for g in gaps:
+        priority_counts[g.priority] += 1
+    total = sum(priority_counts.values())
+    if total == 0:
+        return ""
+
+    cx, cy, r = size // 2, size // 2, size // 2 - 16
+    circumference = 2 * math.pi * r
+    offset = 0
+    slices, legend = [], []
+
+    for priority in ("critical", "high", "medium", "low"):
+        count = priority_counts.get(priority, 0)
+        if count == 0:
+            continue
+        pct = count / total
+        dash = pct * circumference
+        color = _SEVERITY_COLORS.get(priority, "#95a5a6")
+        slices.append(
+            f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" '
+            f'stroke="{color}" stroke-width="24" '
+            f'stroke-dasharray="{dash:.1f} {circumference - dash:.1f}" '
+            f'stroke-dashoffset="{-offset:.1f}" '
+            f'transform="rotate(-90 {cx} {cy})"/>'
+        )
+        offset += dash
+        legend.append(
+            f'<text x="{size + 8}" y="{24 + len(legend) * 18}" fill="{color}" '
+            f'font-size="11" font-family="monospace">'
+            f'● {priority} ({count})</text>'
+        )
+
+    return (
+        f'<svg width="{size + 120}" height="{max(size, 24 + len(legend) * 18)}" '
+        f'xmlns="http://www.w3.org/2000/svg">'
+        f'<circle cx="{cx}" cy="{cy}" r="{r - 12}" fill="#0d1117"/>'
+        + "".join(slices)
+        + f'<text x="{cx}" y="{cy + 5}" fill="#e6edf3" font-size="18" '
+        f'text-anchor="middle" font-family="monospace" font-weight="bold">'
+        f'{total}</text>'
+        + "".join(legend) + "</svg>"
+    )
+
+
 def generate_html_dashboard(report: DashboardReport) -> str:
     """Generate a static HTML dashboard."""
     s = report.summary
@@ -39,6 +159,10 @@ def generate_html_dashboard(report: DashboardReport) -> str:
     heatmap_html = _render_tactic_heatmap(tactic_heatmap)
     coverage_html = _render_coverage_table(report.coverage)
     kql_html = _render_log_source_checks(report.log_source_checks)
+
+    coverage_gauge = _build_coverage_gauge_svg(techniques_covered, techniques_covered + total_gaps)
+    quality_bar = _build_quality_bar_svg(report.quality_findings)
+    gap_donut = _build_gap_priority_donut_svg(report.gaps)
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -184,6 +308,10 @@ footer {{ color: var(--text-muted); font-size: 0.8rem; margin-top: 48px; text-al
 
 <div class="section">
 <h2>Tactic Coverage Heatmap</h2>
+<div style="display:flex;gap:32px;align-items:flex-start;flex-wrap:wrap;margin-bottom:24px;">
+  <div>{coverage_gauge}</div>
+  <div>{gap_donut}</div>
+</div>
 {heatmap_html}
 </div>
 
@@ -199,6 +327,7 @@ footer {{ color: var(--text-muted); font-size: 0.8rem; margin-top: 48px; text-al
 
 <div class="section">
 <h2>Rule Quality Issues</h2>
+{f'<div style="margin-bottom:16px;">{quality_bar}</div>' if quality_bar else ''}
 {findings_html if report.quality_findings else '<p style="color: var(--green);">No quality issues found.</p>'}
 </div>
 
