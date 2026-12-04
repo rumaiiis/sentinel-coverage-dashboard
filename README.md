@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/rumaiiis/sentinel-coverage-dashboard/actions/workflows/ci.yml/badge.svg)](https://github.com/rumaiiis/sentinel-coverage-dashboard/actions/workflows/ci.yml)
 
-![Python](https://img.shields.io/badge/python-3.9%2B-blue?style=flat-square) ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square)
+![Python](https://img.shields.io/badge/python-3.9%2B-blue?style=flat-square) ![License](https://img.shields.io/badge/license-MIT-green?style=flat-square) [![Docs](https://img.shields.io/badge/docs-mkdocs-blue?style=flat-square)](https://rumaiiis.github.io/sentinel-coverage-dashboard)
 
 What does your Sentinel detection actually cover? Feed it your exported analytics rules and find out: ATT&CK coverage map, gaps in the techniques that matter, and quality issues in the rules you already have.
 

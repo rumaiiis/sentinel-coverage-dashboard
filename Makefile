@@ -17,3 +17,9 @@ clean:
 
 docker:
 	docker build -t rumaiiis/sentinel-coverage-dashboard .
+
+docs:
+	mkdocs serve
+
+docs-deploy:
+	mkdocs gh-deploy --force
