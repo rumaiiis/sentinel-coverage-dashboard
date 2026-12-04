@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from .attack_mapper import build_coverage_matrix, build_tactic_heatmap
+from .cost_estimator import estimate_all_costs, print_cost_report
 from .gap_analyzer import analyze_all_gaps
 from .log_source_health import generate_health_checks
 from .models import DashboardReport
@@ -13,6 +14,7 @@ from .navigator_layer import generate_navigator_layer, write_navigator_layer
 from .quality_checker import run_quality_checks
 from .recommendations import recommend_all_gaps
 from .reporter import write_reports
+from .rule_health import check_all_health, print_health_report
 from .rule_loader import load_rules_from_directory
 from .trend_tracker import compare_snapshots, get_snapshots, save_snapshot
 
@@ -116,6 +118,16 @@ examples:
         "--trends",
         action="store_true",
         help="Show coverage trend from stored snapshots",
+    )
+    parser.add_argument(
+        "--cost",
+        action="store_true",
+        help="Estimate monthly cost per analytics rule",
+    )
+    parser.add_argument(
+        "--health",
+        action="store_true",
+        help="Run health checks on analytics rules (entity mappings, query quality)",
     )
     parser.add_argument(
         "-v", "--verbose",
@@ -228,6 +240,14 @@ examples:
             label=args.snapshot_label,
         )
         logger.info("Snapshot %d saved to %s", snap_id, args.db)
+
+    if args.cost:
+        cost_estimates = estimate_all_costs(rules)
+        print_cost_report(cost_estimates)
+
+    if args.health:
+        health_results = check_all_health(rules)
+        print_health_report(health_results)
 
     print(f"\nSentinel Coverage Dashboard")
     print(f"{'=' * 40}")
