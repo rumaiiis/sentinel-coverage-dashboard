@@ -1,0 +1,51 @@
+$ sentinel-coverage analyze samples/demo-rules/ -o ./output
+
+[*] Sentinel Coverage Dashboard v0.1.0
+[*] Loading rules from: samples/demo-rules/
+
+--- Rule Summary ---
+  Total rules:      15
+  Enabled:          13
+  Disabled:          2
+  With ATT&CK tags: 12
+
+--- ATT&CK Coverage ---
+  Techniques:  18 mapped
+  Tactics:      9 of 14 covered
+
+  Tactic                  Rules   Techniques
+  Initial Access            2        2
+  Execution                 3        3
+  Persistence               2        2
+  Privilege Escalation      1        1
+  Defense Evasion           2        2
+  Credential Access         3        3
+  Lateral Movement          2        2
+  Collection                1        1
+  Command and Control       2        2
+
+--- Gap Analysis ---
+  Ransomware priority (5 gaps):
+    T1486  Data Encrypted for Impact     NO RULE
+    T1490  Inhibit System Recovery       NO RULE
+    T1489  Service Stop                  NO RULE
+    T1491  Defacement                    NO RULE
+    T1561  Disk Wipe                     NO RULE
+
+  Phishing priority (2 gaps):
+    T1598  Phishing for Information      NO RULE
+    T1534  Internal Spearphishing        NO RULE
+
+  Identity priority (1 gap):
+    T1556  Modify Authentication Process NO RULE
+
+--- Rule Quality ---
+  Missing entity mappings:    4 rules
+  Missing ATT&CK tags:        3 rules
+  No description:              1 rule
+  Overly broad query:          2 rules
+
+[*] Dashboard:    output/coverage-dashboard.html
+[*] Report:       output/coverage-report.md
+[*] Navigator:    output/attack_navigator_layer.json
+[*] KQL checks:   output/log_source_queries.kql
