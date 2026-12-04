@@ -40,6 +40,36 @@ output/
   navigator-layer.json    # ATT&CK Navigator import file
 ```
 
+## Sample output
+
+```text
+$ sentinel-coverage --demo -o output/
+[+] Loading 15 analytics rules from demo set...
+[+] Mapped 15 rules to 12 ATT&CK techniques across 7 tactics
+
+    Coverage by tactic:
+    Initial Access       ██████░░░░  2 rules   (T1566, T1528)
+    Persistence          ████████░░  3 rules   (T1053, T1543, T1547)
+    Privilege Escalation ████░░░░░░  1 rule    (T1134)
+    Credential Access    ██████░░░░  2 rules   (T1003, T1110)
+    Lateral Movement     ████░░░░░░  2 rules   (T1021.001, T1021.002)
+    Defense Evasion      ████████░░  3 rules   (T1036, T1070, T1562)
+    Collection           ████░░░░░░  1 rule    (T1114)
+
+[!] Gap analysis (ransomware priority):
+    [-] T1486 Data Encrypted for Impact -- no coverage
+    [-] T1490 Inhibit System Recovery   -- no coverage
+    [-] T1489 Service Stop              -- no coverage
+    [+] T1047 WMI                       -- covered
+    [+] T1059 Scripting                 -- covered
+
+[!] Quality issues: 3 rules missing entity mappings, 1 disabled
+
+[*] Dashboard   -> output/dashboard.html
+[*] Report      -> output/report.md
+[*] Navigator   -> output/navigator-layer.json
+```
+
 ## Gap analysis priority lists
 
 ### Ransomware
