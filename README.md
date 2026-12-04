@@ -115,6 +115,10 @@ pip install -e .
 - [sentinel-defender-lab](https://github.com/rumaiiis/sentinel-defender-lab) -- Sentinel + Defender detection lab (source of demo rules)
 - [soc-metrics-tracker](https://github.com/rumaiiis/soc-metrics-tracker) -- SOC performance metrics tracking
 
+## Author
+
+**Rumais PP** -- Detection Engineer -- [rumaiiis.github.io](https://rumaiiis.github.io) -- [LinkedIn](https://www.linkedin.com/in/rumais-pp)
+
 ## License
 
 MIT
