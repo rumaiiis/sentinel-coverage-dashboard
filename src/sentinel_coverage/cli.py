@@ -33,6 +33,30 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="sentinel-coverage",
         description="Detection engineering health tool for Microsoft Sentinel",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""\
+examples:
+  # Analyze detection rules from a local export directory
+  sentinel-coverage -i ./exported-rules -o ./dashboard
+
+  # Run with demo rules to preview the dashboard
+  sentinel-coverage --demo
+
+  # Generate HTML dashboard and ATT&CK Navigator layer
+  sentinel-coverage -i ./rules --format html,nav -o ./coverage-report
+
+  # Export all formats for quarterly detection review
+  sentinel-coverage -i ./analytics-rules --format html,md,nav,json -o ./q4-review
+
+  # Audit a specific rule set with verbose output
+  sentinel-coverage -i ./sentinel-defender-rules -v -o ./audit
+
+  # Quick gap analysis in Markdown for a team standup
+  sentinel-coverage -i ./rules --format md -o ./weekly-gaps
+
+  # CI pipeline: generate JSON for automated coverage tracking
+  sentinel-coverage -i ./rules --format json -o ./ci-artifacts
+""",
     )
     parser.add_argument(
         "-i", "--input",
