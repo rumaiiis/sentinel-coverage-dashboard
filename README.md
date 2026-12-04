@@ -42,6 +42,14 @@ output/
   navigator-layer.json    # ATT&CK Navigator import file
 ```
 
+
+## Docker
+
+```bash
+docker build -t rumaiiis/sentinel-coverage-dashboard .
+docker run --rm rumaiiis/sentinel-coverage-dashboard --help
+```
+
 ## Sample output
 
 ```text
